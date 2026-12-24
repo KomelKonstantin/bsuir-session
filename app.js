@@ -257,7 +257,7 @@ function taskList(id, subject, kind, extra) {
 function makeTicket(id, subject) {
   const theoryItems = count => draw(id + "-q", subject.questions, count, (item, taken) => !taken.some(other => other.topic === item.topic));
   const group = name => draw(id + "-" + name, subject.tasks.filter(item => item.group === name));
-  const value = { number: Math.floor(Math.random() * 30) + 1, answers: {}, marks: {}, checked: false };
+  const value = { number: Math.floor(Math.random() * 30) + 1, answers: {}, marks: {}, results: {}, checked: false };
   if (id === "oaip") {
     value.questions = theoryItems(2);
     value.tasks = group("oaip");
@@ -294,23 +294,35 @@ function testSheet(now) {
     const chosen = now.answers[item.id] === option;
     const status = !now.checked ? "" : option === 0 ? " good" : chosen ? " bad" : "";
     return '<label class="option' + status + '"><input type="radio" name="' + item.id + '" value="' + option + '"' + (chosen ? " checked" : "") + (now.checked ? " disabled" : "") + "> " + rich(item.options[option]) + "</label>";
-  }).join("") + (now.checked ? '<p class="muted">' + rich(item.explanation) + "</p>" : "") + "</fieldset>").join("")
+  }).join("") + (now.checked ? '<p class="verdict ' + (now.answers[item.id] === 0 ? 'good"><strong>✓ Верно.' : 'bad"><strong>✗ ' + (item.id in now.answers ? "Неверно." : "Нет ответа.")) + "</strong> " + rich(item.explanation) + "</p>" : "") + "</fieldset>").join("")
     + (now.checked ? '<p class="score" role="status">Тест: ' + score + " из " + now.test.length + "</p>"
       : '<button class="button" data-action="check">Проверить тест</button>');
 }
 
-const plain = text => text.toLowerCase().replaceAll("ё", "е").replace(/["'«»“”;.]+$/g, "").replace(/\s*([=,+\-*/()[\]:])\s*/g, "$1").replace(/\s+/g, " ").trim();
+function verdict(item, now) {
+  const result = now.results[item.id];
+  const mark = now.marks[item.id];
+  const changed = mark !== result.ok;
+  const why = changed ? "Оценка изменена вами."
+    : result.empty ? "Ответа нет."
+    : result.missing.length ? "Не хватает: " + result.missing.join("; ") + "."
+    : !result.ok ? result.hint ?? "Ответ не совпал с верным."
+    : item.kind === "short" ? "" : "Ключевые элементы есть, но программа здесь не запускается – сравните с образцом.";
+  return '<p class="verdict ' + (mark ? "good" : "bad") + '"><strong>' + (mark ? "✓ Верно." : "✗ Неверно.") + "</strong> " + escape(why) + "</p>";
+}
+
+const blankScore = now => "Верно: " + Object.values(now.marks).filter(Boolean).length + " из " + now.blank.length;
 
 function blankSheet(now) {
-  const marked = Object.values(now.marks).filter(Boolean).length;
   return '<table class="blank"><thead><tr><th>№</th><th>Вопрос</th><th>Ответ</th></tr></thead><tbody>' + now.blank.map((item, index) => {
     const mark = now.marks[item.id];
     return '<tr><td>' + (index + 1) + "</td><td>" + blocks(item.prompt) + '</td><td><textarea data-blank="' + item.id + '" rows="' + (item.kind === "short" ? 2 : 7)
-      + '" aria-label="Ответ на вопрос ' + (index + 1) + '" spellcheck="false">' + escape(now.answers[item.id] ?? "") + "</textarea>"
-      + (now.checked ? '<div class="key"><strong>Верный ответ</strong>' + blocks(item.answer) + '<div class="switch" role="group" aria-label="Оценка ответа">'
+      + '" aria-label="Ответ на вопрос ' + (index + 1) + '" spellcheck="false" autocapitalize="off" autocomplete="off"' + (now.checked ? " readonly" : "") + ">" + escape(now.answers[item.id] ?? "") + "</textarea>"
+      + (now.checked ? '<div data-verdict="' + item.id + '" role="status">' + verdict(item, now) + '</div><div class="key"><strong>Правильный ответ</strong>' + blocks(item.answer)
+        + '<p class="muted">Не согласны с проверкой? Исправьте оценку:</p><div class="switch" role="group" aria-label="Оценка ответа">'
         + [[true, "Верно"], [false, "Неверно"]].map(([value, label]) => '<button data-action="mark" data-item="' + item.id + '" data-value="' + value + '" aria-pressed="' + (mark === value) + '">' + label + "</button>").join("") + "</div></div>" : "") + "</td></tr>";
   }).join("") + "</tbody></table>" + (now.checked
-    ? '<p class="score" role="status">Засчитано: ' + marked + " из 15</p><p class=\"muted\">Короткие ответы сверены автоматически. Остальные сравните с образцом и отметьте сами.</p>"
+    ? '<p class="score" role="status">' + blankScore(now) + '</p><p class="muted">Ответы проверяются автоматически: короткие – по значению, определения и программы – по обязательным элементам.</p>'
     : '<button class="button" data-action="check">Проверить бланк</button>');
 }
 
@@ -450,15 +462,16 @@ page.addEventListener("click", event => {
   if (action === "mark") {
     now.marks[button.dataset.item] = button.dataset.value === "true";
     for (const other of button.parentElement.children) other.setAttribute("aria-pressed", String(other === button));
-    page.querySelector(".score").textContent = "Засчитано: " + Object.values(now.marks).filter(Boolean).length + " из 15";
+    const item = now.blank.find(other => other.id === button.dataset.item);
+    page.querySelector('[data-verdict="' + item.id + '"]').innerHTML = verdict(item, now);
+    page.querySelector(".score").textContent = blankScore(now);
     return;
   }
   if (action === "check") {
     now.checked = true;
     for (const item of now.blank ?? []) {
-      const given = plain(now.answers[item.id] ?? "");
-      if (!given) now.marks[item.id] = false;
-      else if (item.accept?.length) now.marks[item.id] = item.accept.some(value => plain(value) === given);
+      now.results[item.id] = grade(item, now.answers[item.id] ?? "");
+      now.marks[item.id] = now.results[item.id].ok;
     }
   }
   if (action === "start") live[id + "-test"] = {

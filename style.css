@@ -141,7 +141,10 @@ figure img { max-height: 720px; width: auto; }
 .blank th:first-child, .blank td:first-child { width: 2.4rem; text-align: center; }
 .blank textarea { width: 100%; font: .9rem/1.45 ui-monospace, Menlo, Consolas, monospace; border: 1px solid #b6c7e2; border-radius: 8px; padding: .5rem; resize: vertical; color: var(--ink); }
 .blank pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: .3rem 0 .5rem; padding: .5rem .6rem; }
-.key { margin-top: .6rem; padding: .7rem; border-radius: 8px; background: #eef6f1; }
+.verdict { margin: .6rem 0 0; padding: .5rem .7rem; border-radius: 8px; }
+.verdict.good { color: #135f3e; background: #e6f4eb; }
+.verdict.bad { color: #893025; background: #fdece8; }
+.key { margin-top: .6rem; padding: .7rem; border-radius: 8px; background: #eef3fb; }
 .key figure { background: #fff; border-radius: 8px; }
 @media (max-width: 640px) {
   .blank, .blank tbody, .blank tr { display: block; }
